@@ -30,6 +30,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("PendingBalance=%v, eth=%f\n", pendingBalance, toETHValue(pendingBalance))
+
 }
 
 func toETHValue(balance *big.Int) *big.Float {
