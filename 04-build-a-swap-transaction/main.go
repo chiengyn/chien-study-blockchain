@@ -153,6 +153,13 @@ func main() {
 		To:        &routerAddr,
 		Data:      decodedData,
 	}
+	log.Printf("rawTx: %+v\n", rawTx)
+
+	block, err := ethClient.BlockByNumber(context.Background(), nil)
+	if err != nil {
+		log.Fatalf("Failed to get block: %v", err)
+	}
+	log.Printf("block number: %v\n", block.NumberU64())
 
 	// Sign transaction
 	tx := types.NewTx(&rawTx)
