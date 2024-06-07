@@ -28,36 +28,75 @@ var (
 	// maxAllowance max(uint256).
 	maxAllowance, _ = big.NewInt(0).SetString(
 		"115792089237316195423570985008687907853269984665640564039457584007913129639935", 10)
+	account                      = common.HexToAddress("0x4f82e73edb06d29ff62c91ec8f5ff06571bdeb29")
 	privateKey *ecdsa.PrivateKey = nil
+	tokenIn                      = "0x6abaf438f098f75c5892e1fabf08b1896c805967" // BLOOD
+	amountIn   float64           = 360_000
+	decimals   int64             = 9
 )
 
 func main() {
-
-	httpClient := &http.Client{
-		Timeout: time.Second * 30,
-		Transport: &http.Transport{
-			IdleConnTimeout:       time.Second * 120,
-			ResponseHeaderTimeout: time.Second * 10,
-		},
+	// Init clients
+	ethClient, err := ethclient.Dial("https://eth.llamarpc.com")
+	if err != nil {
+		log.Fatalf("Failed to connect to the Ethereum client: %v", err)
 	}
 
-	ksClient := kyberswap.New(context.Background(), zap.S(), httpClient, "https://aggregator-api.kyberswap.com")
+	ksClient := newKyberSwapClient()
 
-	// Get route
-	q := kyberswap.GetRouteQueries{
-		TokenIn:  "0x6abaf438f098f75c5892e1fabf08b1896c805967", // BLOOD
-		AmountIn: FloatToWei(360_000, 9).String(),
-		TokenOut: NativeTokenAddress.String(),
+	erc, err := NewMain(account, ethClient)
+	if err != nil {
+		log.Fatalf("Failed to create new erc client: %v", err)
 	}
 
-	getRouteResp, err := ksClient.GetRoute(context.Background(), chainName, q)
+	nonce, err := ethClient.NonceAt(context.Background(), account, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("Route summary: %+v\n", getRouteResp.Data.RouteSummary)
+
+	// Get route for check allowance
+	getRouteResp, err := getRoute(ksClient, chainName, tokenIn, NativeTokenAddress.String(), FloatToWei(amountIn, decimals))
+	if err != nil {
+		log.Fatalf("Failed to get route: %v", err)
+	}
+
+	// Check allowance
+	allowanceBigValue, err := erc.Allowance(&bind.CallOpts{}, account, common.HexToAddress(getRouteResp.Data.RouterAddress))
+	if err != nil {
+		log.Fatalf("Failed to get allowance: %v", err)
+	}
+
+	// When not allowance, should send approve transaction
+	if allowanceBigValue.Cmp(big.NewInt(0)) == 0 {
+		suggestGasPrice, err := ethClient.SuggestGasPrice(context.Background())
+		if err != nil {
+			log.Fatalf("Failed to get suggest gas price: %v", err)
+		}
+
+		keyedTransactor, err := bind.NewKeyedTransactorWithChainID(privateKey, chainID)
+		if err != nil {
+			log.Fatalf("Failed to create keyed transactor: %v", err)
+		}
+		keyedTransactor.Nonce = big.NewInt(int64(nonce))
+		keyedTransactor.GasPrice = suggestGasPrice
+
+		approvedTX, err := erc.Approve(keyedTransactor, common.HexToAddress(getRouteResp.Data.RouterAddress), maxAllowance)
+		if err != nil {
+			log.Fatalf("Failed to approve: %v", err)
+		}
+
+		fmt.Printf("Approve tx: %v\n", approvedTX.Hash().Hex())
+
+		nonce += 1
+	}
+
+	// Get route for build route
+	getRouteResp, err = getRoute(ksClient, chainName, tokenIn, NativeTokenAddress.String(), FloatToWei(amountIn, decimals))
+	if err != nil {
+		log.Fatalf("Failed to get route: %v", err)
+	}
 
 	// Build route
-	account := common.HexToAddress("0x4f82e73edb06d29ff62c91ec8f5ff06571bdeb29")
 	buildResp, err := ksClient.BuildRoute(context.Background(), chainName, kyberswap.BuildRouteRequest{
 		RouteSummary:      getRouteResp.Data.RouteSummary,
 		Sender:            account.String(),
@@ -66,31 +105,26 @@ func main() {
 		SkipSimulateTx:    true, // this field is not in https://docs.kyberswap.com/kyberswap-solutions/kyberswap-aggregator/aggregator-api-specification/evm-swaps
 	})
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("Failed to build route: %v", err)
 	}
 
 	fmt.Printf("Build route response: %+v\n", buildResp)
 	routerAddr := common.HexToAddress(buildResp.Data.RouterAddress)
 
 	// Calculate estimated gas
-	ethClient, err := ethclient.Dial("https://eth.llamarpc.com")
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	suggestGasPrice, err := ethClient.SuggestGasPrice(context.Background())
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("Failed to get suggest gas price: %v", err)
 	}
 
 	suggestGasTipCap, err := ethClient.SuggestGasTipCap(context.Background())
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("Failed to get suggest gas tip cap: %v", err)
 	}
 
 	decodedData, err := hexutil.Decode(buildResp.Data.Data)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("Failed to decode data: %v", err)
 	}
 
 	callMsg := ethereum.CallMsg{
@@ -110,34 +144,9 @@ func main() {
 
 	gas := estimatedGas * 4 / 3 // 33% buffer
 
-	nonce, err := ethClient.NonceAt(context.Background(), account, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	// Approve
-	erc, err := NewMain(account, ethClient)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	keyedTrasactor, err := bind.NewKeyedTransactorWithChainID(privateKey, chainID)
-	if err != nil {
-		log.Fatal(err)
-	}
-	keyedTrasactor.Nonce = big.NewInt(int64(nonce))
-	keyedTrasactor.GasPrice = suggestGasPrice
-
-	approvedTX, err := erc.Approve(keyedTrasactor, routerAddr, maxAllowance)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	fmt.Printf("Approve tx: %v\n", approvedTX.Hash().Hex())
 	// Build transaction
-
 	rawTx := types.DynamicFeeTx{
-		Nonce:     nonce + 1, // because have approve transaction
+		Nonce:     nonce,
 		GasTipCap: suggestGasTipCap,
 		GasFeeCap: suggestGasPrice,
 		Gas:       gas,
@@ -148,7 +157,7 @@ func main() {
 	// Sign transaction
 	tx := types.NewTx(&rawTx)
 	signer := types.NewLondonSigner(chainID)
-	signTx, err := types.SignTx(tx, signer, privateKey) // Not have private key
+	signTx, err := types.SignTx(tx, signer, privateKey)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -157,6 +166,29 @@ func main() {
 	if err := ethClient.SendTransaction(context.Background(), signTx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func newKyberSwapClient() *kyberswap.Client {
+	httpClient := &http.Client{
+		Timeout: time.Second * 30,
+		Transport: &http.Transport{
+			IdleConnTimeout:       time.Second * 120,
+			ResponseHeaderTimeout: time.Second * 10,
+		},
+	}
+
+	ksClient := kyberswap.New(context.Background(), zap.S(), httpClient, "https://aggregator-api.kyberswap.com")
+	return ksClient
+}
+
+func getRoute(ksClient *kyberswap.Client, chainName, tokenIn, tokenOut string, amountIn *big.Int) (kyberswap.GetRouteResponse, error) {
+	getRouteQueries := kyberswap.GetRouteQueries{
+		TokenIn:  tokenIn,
+		AmountIn: amountIn.String(),
+		TokenOut: tokenOut,
+	}
+
+	return ksClient.GetRoute(context.Background(), chainName, getRouteQueries)
 }
 
 func FloatToWei(amount float64, decimals int64) *big.Int {
