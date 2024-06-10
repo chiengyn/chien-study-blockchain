@@ -44,7 +44,7 @@ func main() {
 
 	ksClient := newKyberSwapClient()
 
-	erc, err := NewMain(account, ethClient)
+	erc, err := NewMain(common.HexToAddress(tokenIn), ethClient)
 	if err != nil {
 		log.Fatalf("Failed to create new erc client: %v", err)
 	}
@@ -153,7 +153,6 @@ func main() {
 		To:        &routerAddr,
 		Data:      decodedData,
 	}
-	log.Printf("rawTx: %+v\n", rawTx)
 
 	block, err := ethClient.BlockByNumber(context.Background(), nil)
 	if err != nil {
