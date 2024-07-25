@@ -3,8 +3,8 @@ module github.com/KyberNetwork/chien-study-blockchain
 go 1.22.3
 
 require (
+	github.com/KyberNetwork/go-binance/v2 v2.0.3
 	github.com/KyberNetwork/tradinglib v0.4.26
-	github.com/adshao/go-binance/v2 v2.5.1
 	github.com/ethereum/go-ethereum v1.14.3
 	github.com/google/go-querystring v1.1.0
 	go.uber.org/atomic v1.11.0
@@ -14,6 +14,7 @@ require (
 require (
 	github.com/Microsoft/go-winio v0.6.1 // indirect
 	github.com/StackExchange/wmi v1.2.1 // indirect
+	github.com/adshao/go-binance/v2 v2.5.1 // indirect
 	github.com/bitly/go-simplejson v0.5.0 // indirect
 	github.com/bits-and-blooms/bitset v1.10.0 // indirect
 	github.com/btcsuite/btcd/btcec/v2 v2.2.1 // indirect

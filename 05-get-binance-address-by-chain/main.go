@@ -5,7 +5,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/adshao/go-binance/v2"
+	"github.com/KyberNetwork/go-binance/v2"
 )
 
 func main() {
@@ -27,10 +27,11 @@ func main() {
 	}
 
 	for _, coinInfo := range coinInfos {
-		if coinInfo.Coin != "USDT" {
+		if coinInfo.Coin != "USDT" && coinInfo.Coin != "ETH" {
 			continue
 		}
 		log.Println("===================")
+		log.Printf("Coin: %s:\n", coinInfo.Coin)
 		for _, networks := range coinInfo.NetworkList {
 			log.Printf("Network: %s, name: %s\n", networks.Network, networks.Name)
 		}
@@ -38,8 +39,8 @@ func main() {
 	}
 
 	resp, err := client.NewGetDepositAddressService().
-		Coin("USDT").
-		Network("BSC").
+		Coin("MNT").
+		Network("FIAT_MONEY").
 		Do(context.Background())
 	if err != nil {
 		log.Fatalf("Get deposit address error: %v", err)
