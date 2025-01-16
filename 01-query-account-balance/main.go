@@ -31,6 +31,13 @@ func main() {
 	}
 	fmt.Printf("PendingBalance=%v, eth=%f\n", pendingBalance, toETHValue(pendingBalance))
 
+	nonce, err := client.NonceAt(context.Background(), account, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Nonce=%v\n", nonce)
+
 }
 
 func toETHValue(balance *big.Int) *big.Float {
